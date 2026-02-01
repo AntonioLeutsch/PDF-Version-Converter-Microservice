@@ -1,0 +1,25 @@
+# Test Dockerfile - includes dev dependencies and Ghostscript
+FROM node:20-alpine
+
+# Install Ghostscript and wget
+RUN apk add --no-cache ghostscript wget
+
+# Install pnpm
+RUN npm install -g pnpm
+
+WORKDIR /app
+
+# Copy package files
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+
+# Install all dependencies (including devDependencies for testing)
+RUN pnpm install --frozen-lockfile
+
+# Copy app files (will be overridden by volume, but needed for build context)
+COPY . .
+
+# Create directories
+RUN mkdir -p uploads converted
+
+# Default command (can be overridden)
+CMD ["pnpm", "test:run"]

@@ -1,0 +1,23 @@
+services:
+  test:
+    build:
+      context: .
+      dockerfile: Dockerfile.test
+    container_name: pdf-converter-test
+    environment:
+      - NODE_ENV=test
+      - VALID_TOKENS=test-token-123,test-token-456
+      - SENTRY_DSN=
+    volumes:
+      - .:/app
+      - /app/node_modules
+      - /app/uploads
+      - /app/converted
+    working_dir: /app
+    command: pnpm test:run
+    networks:
+      - pdf-converter-network
+
+networks:
+  pdf-converter-network:
+    driver: bridge
