@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { app } from "../app/server.js";
+import { pdfBlob } from "./helpers/pdf.js";
 
 describe("PDF Conversion Endpoint", () => {
   const validToken = "test-token-123";
@@ -12,7 +13,7 @@ describe("PDF Conversion Endpoint", () => {
   describe("POST /convert", () => {
     it("should return 401 without Authorization header", async () => {
       const formData = new FormData();
-      const blob = new Blob(["fake pdf content"], { type: "application/pdf" });
+      const blob = pdfBlob();
       formData.append("pdf", blob, "test.pdf");
 
       const res = await app.request("/convert", {
@@ -45,7 +46,7 @@ describe("PDF Conversion Endpoint", () => {
 
     it("should return 400 when invalid PDF version is provided", async () => {
       const formData = new FormData();
-      const blob = new Blob(["fake pdf content"], { type: "application/pdf" });
+      const blob = pdfBlob();
       formData.append("pdf", blob, "test.pdf");
       formData.append("version", "2.5"); // Invalid version
 
@@ -68,9 +69,7 @@ describe("PDF Conversion Endpoint", () => {
 
       for (const version of validVersions) {
         const formData = new FormData();
-        const blob = new Blob(["fake pdf content"], {
-          type: "application/pdf",
-        });
+        const blob = pdfBlob();
         formData.append("pdf", blob, "test.pdf");
         formData.append("version", version);
 
@@ -94,7 +93,7 @@ describe("PDF Conversion Endpoint", () => {
 
     it("should default to version 1.4 when no version is provided", async () => {
       const formData = new FormData();
-      const blob = new Blob(["fake pdf content"], { type: "application/pdf" });
+      const blob = pdfBlob();
       formData.append("pdf", blob, "test.pdf");
       // No version field
 

@@ -81,6 +81,12 @@ NODE_ENV=production
 # Authentication Tokens (comma-separated)
 VALID_TOKENS=your-secret-token-1,your-secret-token-2
 
+# Maximum upload size in MB (default: 50)
+MAX_FILE_SIZE_MB=50
+
+# Ghostscript timeout per conversion in ms (default: 30000)
+GS_TIMEOUT_MS=30000
+
 # Sentry DSN for error tracking
 SENTRY_DSN=https://your-sentry-dsn@sentry.io/project-id
 ```
@@ -146,8 +152,13 @@ Authorization: Bearer your-secret-token
 **Body (multipart/form-data):**
 
 - `pdf` (file, required): The PDF file to convert
+  - Must be sent with MIME type `application/pdf` (or `application/x-pdf`)
+  - The **file content** is validated (`%PDF-` header at offset 0, valid header
+    version, `%%EOF` trailer). The file extension is never used as a criterion.
+  - Max size: `MAX_FILE_SIZE_MB` (default 50 MB)
 - `version` (string, optional): Target PDF version (default: 1.4)
   - Allowed values: `1.3`, `1.4`, `1.5`, `1.6`, `1.7`, `2.0`
+  - Strict whitelist — no other value reaches the Ghostscript command line
 
 **Example with cURL:**
 
@@ -191,6 +202,18 @@ curl -X POST \
 {
   "success": false,
   "error": "Ungültiger Token"
+}
+
+// 413 - File too large
+{
+  "success": false,
+  "error": "Datei zu groß. Maximum: 50 MB"
+}
+
+// 415 - Wrong MIME type or content is not a PDF
+{
+  "success": false,
+  "error": "Dateiinhalt ist kein PDF (fehlender %PDF-Header)"
 }
 
 // 500 - Conversion failed
@@ -452,11 +475,29 @@ The service automatically sends errors and performance data to Sentry:
 
 ## 🔒 Security
 
-- **Bearer Token Authentication**: All sensitive endpoints protected
-- **File Size Limits**: Max. 50MB per upload
-- **Automatic Cleanup**: Temporary files are deleted
+- **Bearer Token Authentication**: All sensitive endpoints protected, compared
+  in constant time; requests are rejected if `VALID_TOKENS` is not configured.
+- **Content-based upload validation**: Uploads are accepted only if the _file
+  content_ is a PDF (`%PDF-` magic bytes at offset 0, valid header version,
+  `%%EOF` trailer). The file extension is never used as a validation criterion,
+  and polyglot files (e.g. a GIF or PHP prefix followed by a PDF body) are
+  rejected.
+- **MIME type check**: Only `application/pdf` / `application/x-pdf` are
+  accepted as an additional hurdle on top of the content check.
+- **File Size Limits**: `MAX_FILE_SIZE_MB` (default 50 MB), enforced before and
+  after reading the body.
+- **No command injection**: Ghostscript is invoked via `execFile` without a
+  shell. Every argument is either a constant, a value from the version
+  whitelist, or a server-generated UUID path — no client-supplied string ever
+  reaches the command line.
+- **Ghostscript sandbox**: runs with `-dSAFER` and a configurable timeout
+  (`GS_TIMEOUT_MS`).
+- **No path traversal**: Input and output paths are generated server-side from
+  a UUID and additionally verified to stay inside their base directory. The
+  original filename is sanitised to `[A-Za-z0-9._-]` and used only for the
+  `Content-Disposition` download header.
+- **Automatic Cleanup**: Temporary files are deleted, also on error.
 - **Non-root User**: Docker container runs with restricted privileges
-- **Input Validation**: PDF versions are validated
 
 ## 📈 Performance
 
