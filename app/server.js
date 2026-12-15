@@ -12,7 +12,7 @@ import fsSync from "fs";
 import path from "path";
 import os from "os";
 import * as Sentry from "@sentry/node";
-import { ProfilingIntegration } from "@sentry/profiling-node";
+import { nodeProfilingIntegration } from "@sentry/profiling-node";
 import {
   getMaxFileSize,
   isPathInside,
@@ -41,7 +41,7 @@ if (
   Sentry.init({
     dsn: process.env.SENTRY_DSN,
     environment: process.env.NODE_ENV || "production",
-    integrations: [new ProfilingIntegration()],
+    integrations: [nodeProfilingIntegration()],
     tracesSampleRate: 1.0,
     profilesSampleRate: 1.0,
   });
@@ -148,35 +148,7 @@ const bearerAuth = async (c, next) => {
   await next();
 };
 
-// Sentry Middleware
-app.use("*", async (c, next) => {
-  let transaction = null;
-  if (process.env.NODE_ENV !== "test" && process.env.SENTRY_DSN) {
-    try {
-      transaction = Sentry.startTransaction({
-        op: "http.server",
-        name: `${c.req.method} ${c.req.path}`,
-      });
-
-      Sentry.getCurrentHub().configureScope((scope) => {
-        scope.setSpan(transaction);
-      });
-    } catch {
-      // Ignore Sentry errors in tests
-    }
-  }
-
-  await next();
-
-  if (transaction) {
-    try {
-      transaction.setHttpStatus(c.res.status);
-      transaction.finish();
-    } catch {
-      // Ignore Sentry errors
-    }
-  }
-});
+// HTTP-Transaktionen erzeugt die Sentry-Node-SDK automatisch (http-Instrumentierung)
 
 // Routes
 
@@ -279,17 +251,8 @@ app.get("/metrics", bearerAuth, async (c) => {
 
 // PDF Conversion Endpoint
 app.post("/convert", bearerAuth, async (c) => {
-  let transaction = null;
-  if (process.env.NODE_ENV !== "test" && process.env.SENTRY_DSN) {
-    try {
-      transaction = Sentry.startTransaction({
-        op: "pdf.convert",
-        name: "PDF Version Conversion",
-      });
-    } catch {
-      // Ignore Sentry errors
-    }
-  }
+  const sentryActive =
+    process.env.NODE_ENV !== "test" && Boolean(process.env.SENTRY_DSN);
 
   let inputPath = null;
   let outputPath = null;
@@ -413,7 +376,7 @@ app.post("/convert", bearerAuth, async (c) => {
     await fs.writeFile(inputPath, buffer, { mode: 0o600 });
 
     // Sentry Context
-    if (transaction) {
+    if (sentryActive) {
       try {
         Sentry.setContext("conversion", {
           originalFilename: downloadName,
@@ -446,21 +409,22 @@ app.post("/convert", bearerAuth, async (c) => {
       inputPath,
     ];
 
-    await execFileAsync("gs", gsArgs, {
-      timeout: GS_TIMEOUT_MS,
-      maxBuffer: GS_MAX_BUFFER,
-      shell: false,
-    });
-    if (transaction) {
-      try {
-        const conversionSpan = transaction.startChild({
+    const runGs = () =>
+      execFileAsync("gs", gsArgs, {
+        timeout: GS_TIMEOUT_MS,
+        maxBuffer: GS_MAX_BUFFER,
+        shell: false,
+      });
+    if (sentryActive) {
+      await Sentry.startSpan(
+        {
           op: "ghostscript.convert",
-          description: `Convert to PDF ${targetVersion}`,
-        });
-        conversionSpan.finish();
-      } catch {
-        // Ignore Sentry errors
-      }
+          name: `Convert to PDF ${targetVersion}`,
+        },
+        runGs
+      );
+    } else {
+      await runGs();
     }
 
     // Input löschen
@@ -485,14 +449,6 @@ app.post("/convert", bearerAuth, async (c) => {
     await fs.unlink(outputPath);
     outputPath = null;
 
-    if (transaction) {
-      try {
-        transaction.finish();
-      } catch {
-        // Ignore Sentry errors
-      }
-    }
-
     // Datei zurückgeben
     // downloadName ist bereits auf [A-Za-z0-9._-] beschränkt, damit sind
     // Header-Injection und Quote-Escapes ausgeschlossen.
@@ -504,13 +460,6 @@ app.post("/convert", bearerAuth, async (c) => {
   } catch (error) {
     console.error("Conversion Error:", error);
     safeSentryCall(Sentry.captureException, error);
-    if (transaction) {
-      try {
-        transaction.finish();
-      } catch {
-        // Ignore Sentry errors
-      }
-    }
 
     // Cleanup bei Fehler
     if (inputPath && fsSync.existsSync(inputPath)) {

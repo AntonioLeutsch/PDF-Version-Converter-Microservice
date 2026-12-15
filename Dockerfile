@@ -1,5 +1,5 @@
 # Build Stage
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 
 RUN npm install -g pnpm
 
@@ -9,7 +9,7 @@ COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --prod --frozen-lockfile
 
 # Production Stage
-FROM node:20-alpine
+FROM node:22-alpine
 
 # Install Ghostscript and wget
 RUN apk add --no-cache ghostscript wget
